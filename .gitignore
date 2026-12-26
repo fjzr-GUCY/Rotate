@@ -1,0 +1,23 @@
+# ---- 本地工具链与构建产物（不入库）----
+toolchain/
+build/
+dl/
+shots/
+.workbuddy/
+
+# ---- 根目录调试转储 ----
+/*.apk
+/*.zip
+/*.miora
+/ui*.xml
+
+# ---- dup-test 构建产物（生成脚本保留，fixture 不入库）----
+designs/dup-test/*.zip
+designs/dup-test/stage/
+
+# ---- 系统 / 编辑器垃圾 ----
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.log
+*.orig
