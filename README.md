@@ -32,7 +32,7 @@ Rotate 是一款 Android 动态壁纸应用：陀螺仪 / 重力驱动的多层�
 
 ## 下载安装
 
-预构建 APK：[`release/Rotate-1.3.3.apk`](release/Rotate-1.3.3.apk)（arm64-v8a，约 5.0 MB）。
+预构建 APK：[`Rotate-1.3.3.apk`](https://github.com/fjzr-GUCY/Rotate/releases/download/v1.3.3/Rotate-1.3.3.apk)（arm64-v8a，约 4.94 MB，Android 5.0+）。历史版本见 [Releases](https://github.com/fjzr-GUCY/Rotate/releases)。
 
 1. 下载 APK 后在手机上允许「安装未知来源应用」并安装；
 2. 打开 Rotate 编排画面，点「设为动态壁纸」；
