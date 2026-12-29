@@ -168,6 +168,23 @@ pwsh -File tools\build.ps1 -Version 1.3.4 -Out build\win-134
 STILL_KS_PASS=… bash tools/build.sh
 ```
 
+### GitHub Actions 自动构建与发布
+
+`.github/workflows/android-apk.yml` 会在 PR、main 更新和手动触发时构建 arm64 APK，并上传 Actions artifact。推送与清单版本一致的 `vX.Y.Z` 标签时，会自动创建 GitHub Release 并附上 APK 与 SHA-256 校验文件。
+
+正式发布必须在仓库 **Settings → Secrets and variables → Actions** 中配置：
+
+- `ANDROID_KEYSTORE_BASE64`：当前正式版签名 keystore 文件的 Base64 内容；
+- `STILL_KS_PASS`：该 keystore 的口令（构建脚本同时用于 alias `still` 的 key password）。
+
+Windows PowerShell 可用以下命令生成 Base64 内容，再将输出保存为仓库 Secret（不要提交 keystore 或口令）：
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("toolchain\still.keystore"))
+```
+
+**必须使用与已发布 APK 相同的签名私钥**，否则新包无法覆盖安装旧版。没有配置正式签名 Secret 时，PR / 手动 CI 只会使用临时密钥生成测试 artifact；该 APK 不适合作为正式升级包。带 `v*` 的 Release 构建会在缺少正式密钥时直接失败，不会发布不兼容安装包。
+
 ## 素材与版权
 
 - 应用自有代码采用 MIT 许可证。
