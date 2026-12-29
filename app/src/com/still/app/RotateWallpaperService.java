@@ -217,6 +217,12 @@ public final class RotateWallpaperService extends WallpaperService {
                         @Override
                         public void run() {
                             loading = false;
+                            // A preference change may arrive while decoding is in flight.
+                            // Never publish an obsolete scene as the current revision.
+                            if (SceneStore.rev(getBaseContext()) != rev) {
+                                reloadScene();
+                                return;
+                            }
                             loadedRev = rev;
                             scene = loaded;
                             if (scene != null) {
