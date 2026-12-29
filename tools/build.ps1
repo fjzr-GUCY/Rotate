@@ -117,7 +117,11 @@ if ($LASTEXITCODE -ne 0) { throw "Cannot read alias 'still' from the signing key
 $actualFingerprint = [regex]::Match($certInfo, 'SHA256:\s*([0-9A-Fa-f:]+)').Groups[1].Value.Replace(':', '').ToUpperInvariant()
 $expectedFingerprint = "E70236331F5DCE07264654010DC0B57D99770120188285A632CA3DF0DEAA92EA"
 if ($actualFingerprint -ne $expectedFingerprint) {
-  throw "Signing certificate fingerprint mismatch. Refusing to produce an APK that cannot upgrade the published app."
+  if ($env:ALLOW_NON_RELEASE_SIGNING -eq "true") {
+    Write-Warning "Using an ephemeral non-release signing certificate. This APK cannot upgrade the published app."
+  } else {
+    throw "Signing certificate fingerprint mismatch. Refusing to produce an APK that cannot upgrade the published app."
+  }
 }
 
 $apk = Join-Path $OutDir "Rotate-$Version.apk"
