@@ -74,8 +74,13 @@ jobs:
 
           if ($hasKey) {
             [IO.File]::WriteAllBytes($keyPath, [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
-            keytool -list -keystore $keyPath -alias still -storepass $env:STILL_KS_PASS | Out-Null
+            $certInfo = keytool -list -v -keystore $keyPath -alias still -storepass $env:STILL_KS_PASS 2>&1 | Out-String
             if ($LASTEXITCODE -ne 0) { throw "The supplied keystore must contain alias 'still'." }
+            $actualFingerprint = [regex]::Match($certInfo, 'SHA256:\s*([0-9A-Fa-f:]+)').Groups[1].Value.Replace(':', '').ToUpperInvariant()
+            $expectedFingerprint = 'E70236331F5DCE07264654010DC0B57D99770120188285A632CA3DF0DEAA92EA'
+            if ($actualFingerprint -ne $expectedFingerprint) {
+              throw "Keystore certificate fingerprint mismatch. Refusing to build a release with the wrong signing identity."
+            }
             "APK_SIGNING_MODE=stable" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           } else {
             $tempPass = [Guid]::NewGuid().ToString("N")
