@@ -1,7 +1,7 @@
 # Manual Android build on Windows PowerShell, same steps as build.sh:
 # cmake(native) -> aapt2 -> javac -> d8 -> package -> zipalign -> apksigner.
-# Usage:  pwsh -File tools\build.ps1            (defaults: 1.0.0, out = build\win)
-#         pwsh -File tools\build.ps1 -Version 1.0.1 -Out build\win-101
+# Usage:  pwsh -File tools\build.ps1            (defaults: 1.3.4, out = build\win)
+#         pwsh -File tools\build.ps1 -Version 1.3.5 -Out build\win-135
 param(
   [string]$Version = "1.3.4",
   [string]$Out = "build\win",
