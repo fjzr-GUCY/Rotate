@@ -7,7 +7,7 @@ Rotate 是一款 Android 动态壁纸应用：陀螺仪 / 重力驱动的多层�
 灵感来自 Rotaeno 的「异象演出」
 
 - 包名：`com.still.app`
-- 当前版本：1.3.3（versionCode 53）
+- 当前版本：1.3.4（versionCode 54）
 - 最低系统：Android 5.0（API 21），目标 SDK 34
 - 架构：arm64-v8a
 - 许可证：MIT（自带素材除外，见文末）
@@ -32,7 +32,7 @@ Rotate 是一款 Android 动态壁纸应用：陀螺仪 / 重力驱动的多层�
 
 ## 下载安装
 
-预构建 APK：[`Rotate-1.3.3.apk`](https://github.com/fjzr-GUCY/Rotate/releases/download/v1.3.3/Rotate-1.3.3.apk)（arm64-v8a，约 4.94 MB，Android 5.0+）。历史版本见 [Releases](https://github.com/fjzr-GUCY/Rotate/releases)。
+预构建 APK：[`Rotate-1.3.4.apk`](https://github.com/fjzr-GUCY/Rotate/releases/download/v1.3.4/Rotate-1.3.3.apk)（arm64-v8a，约 4.94 MB，Android 5.0+）。历史版本见 [Releases](https://github.com/fjzr-GUCY/Rotate/releases)。
 
 1. 下载 APK 后在手机上允许「安装未知来源应用」并安装；
 2. 打开 Rotate 编排画面，点「设为动态壁纸」；
@@ -144,7 +144,7 @@ designs/
   amiya-universe/            示例场景：分层对象、脚本、GLSL、配置包与素材
   dup-test/                 同图多对象复用的压测场景生成脚本
 release/
-  Rotate-1.3.3.apk          预构建安装包
+  Rotate-1.3.4.apk          由 GitHub Actions 构建并发布的安装包
 ```
 
 ## 从源码构建
@@ -159,7 +159,7 @@ Ninja）放在本地 `toolchain/` 目录，该目录不入库；目录结构见 
 签名口令不入库：构建前设置用户环境变量 `STILL_KS_PASS`（本地 keystore 口令），再执行：
 
 ```powershell
-pwsh -File tools\build.ps1 -Version 1.3.3 -Out build\win-133
+pwsh -File tools\build.ps1 -Version 1.3.4 -Out build\win-134
 ```
 
 或 bash：
