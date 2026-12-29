@@ -166,7 +166,7 @@ final class SceneRenderer {
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
         if (display == EGL14.EGL_NO_DISPLAY) return false;
         int[] version = new int[2];
-        if (!EGL14.eglInitialize(display, version, 0, version, 1)) return false;
+        if (!EGL14.eglInitialize(display, version, 0, version, 1)) return failStart();
 
         int[] attribs = {
                 EGL14.EGL_RED_SIZE, 8,
@@ -178,19 +178,19 @@ final class SceneRenderer {
         EGLConfig[] configs = new EGLConfig[1];
         int[] count = new int[1];
         if (!EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, count, 0) || count[0] == 0) {
-            return false;
+            return failStart();
         }
         int[] ctxAttribs = {EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE};
         context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, ctxAttribs, 0);
-        if (context == EGL14.EGL_NO_CONTEXT) return false;
+        if (context == EGL14.EGL_NO_CONTEXT) return failStart();
         eglSurface = EGL14.eglCreateWindowSurface(display, configs[0], window,
                 new int[]{EGL14.EGL_NONE}, 0);
-        if (eglSurface == EGL14.EGL_NO_SURFACE) return false;
-        if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) return false;
+        if (eglSurface == EGL14.EGL_NO_SURFACE) return failStart();
+        if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) return failStart();
 
         progTex = link(VERT, FRAG_TEX);
         progOes = link(VERT, FRAG_OES);
-        if (progTex == 0 || progOes == 0) return false;
+        if (progTex == 0 || progOes == 0) return failStart();
         texPos = GLES20.glGetAttribLocation(progTex, "aPos");
         texTex = GLES20.glGetAttribLocation(progTex, "aTex");
         texScale = GLES20.glGetUniformLocation(progTex, "uScale");
@@ -205,6 +205,29 @@ final class SceneRenderer {
         oesAlpha = GLES20.glGetUniformLocation(progOes, "uAlpha");
         Matrix.setIdentityM(texMatrix, 0);
         return true;
+    }
+
+    /** Tear down a partially-created EGL stack when startup fails. */
+    private boolean failStart() {
+        if (display != EGL14.EGL_NO_DISPLAY) {
+            if (context != EGL14.EGL_NO_CONTEXT && eglSurface != EGL14.EGL_NO_SURFACE
+                    && EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) {
+                if (progTex != 0) GLES20.glDeleteProgram(progTex);
+                if (progOes != 0) GLES20.glDeleteProgram(progOes);
+            }
+            progTex = progOes = 0;
+            if (eglSurface != EGL14.EGL_NO_SURFACE) {
+                EGL14.eglDestroySurface(display, eglSurface);
+            }
+            if (context != EGL14.EGL_NO_CONTEXT) {
+                EGL14.eglDestroyContext(display, context);
+            }
+            EGL14.eglTerminate(display);
+        }
+        display = EGL14.EGL_NO_DISPLAY;
+        context = EGL14.EGL_NO_CONTEXT;
+        eglSurface = EGL14.EGL_NO_SURFACE;
+        return false;
     }
 
     /**
