@@ -42,7 +42,9 @@ jobs:
           python-version: "3.12"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
 
       - name: Install pinned Android toolchain
         shell: pwsh
@@ -52,7 +54,6 @@ jobs:
           "ANDROID_SDK_ROOT=$env:ANDROID_SDK_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
           if ($LASTEXITCODE -ne 0) { throw "Android SDK component installation failed" }
-          sdkmanager --licenses | Out-Null
 
       - name: Prepare signing key
         shell: pwsh
