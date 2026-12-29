@@ -355,8 +355,36 @@ final class SceneRenderer {
             return true;
         } catch (Exception e) {
             android.util.Log.w("rotate", "wallpaper clip failed: " + e);
+            releaseVideo(l);
             return false;
         }
+    }
+
+    /** Releases the video decoder and its GL external texture on the GL owner thread. */
+    private void releaseVideo(Layer l) {
+        if (l.player != null) {
+            try { l.player.setOnPreparedListener(null); } catch (Exception ignored) { }
+            try { l.player.setOnErrorListener(null); } catch (Exception ignored) { }
+            try { l.player.stop(); } catch (Exception ignored) { }
+            try { l.player.release(); } catch (Exception ignored) { }
+            l.player = null;
+        }
+        if (l.surface != null) {
+            try { l.surface.release(); } catch (Exception ignored) { }
+            l.surface = null;
+        }
+        if (l.st != null) {
+            try { l.st.setOnFrameAvailableListener(null); } catch (Exception ignored) { }
+            try { l.st.release(); } catch (Exception ignored) { }
+            l.st = null;
+        }
+        if (l.oes && l.texId != 0) {
+            GLES20.glDeleteTextures(1, new int[]{l.texId}, 0);
+            l.texId = 0;
+        }
+        l.prepared = false;
+        l.frameAvailable = false;
+        l.frameSeen = false;
     }
 
     void setPlaying(boolean play) {
@@ -759,20 +787,9 @@ final class SceneRenderer {
 
     private void releaseLayers() {
         for (Layer l : layers) {
-            if (l.player != null) {
-                try { l.player.stop(); } catch (Exception ignored) { }
-                l.player.release();
-                l.player = null;
-            }
-            if (l.surface != null) {
-                l.surface.release();
-                l.surface = null;
-            }
-            if (l.st != null) {
-                l.st.release();
-                l.st = null;
-            }
-            if (l.texId != 0) {
+            if (l.oes) {
+                releaseVideo(l);
+            } else if (l.tex != null) {
                 dropTex(l);
             }
             if (l.fxProg != 0) {
@@ -813,11 +830,23 @@ final class SceneRenderer {
     private static int link(String vs, String fs) {
         int v = compile(GLES20.GL_VERTEX_SHADER, vs);
         int f = compile(GLES20.GL_FRAGMENT_SHADER, fs);
-        if (v == 0 || f == 0) return 0;
+        if (v == 0 || f == 0) {
+            if (v != 0) GLES20.glDeleteShader(v);
+            if (f != 0) GLES20.glDeleteShader(f);
+            return 0;
+        }
         int p = GLES20.glCreateProgram();
+        if (p == 0) {
+            GLES20.glDeleteShader(v);
+            GLES20.glDeleteShader(f);
+            return 0;
+        }
         GLES20.glAttachShader(p, v);
         GLES20.glAttachShader(p, f);
         GLES20.glLinkProgram(p);
+        // Linked programs retain the compiled code; shader objects can be deleted now.
+        GLES20.glDeleteShader(v);
+        GLES20.glDeleteShader(f);
         int[] ok = new int[1];
         GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0);
         if (ok[0] == 0) {
