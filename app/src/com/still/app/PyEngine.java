@@ -6,6 +6,11 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
  * The real Python engine.
@@ -23,11 +28,13 @@ final class PyEngine {
 
     private static final String DIR = "python";
     private static final String ZIP = "stdlib.zip";
+    private static final int MAX_STDLIB_ENTRIES = 20000;
+    private static final long MAX_STDLIB_BYTES = 128L * 1024L * 1024L;
 
-    private static Context app;
+    private static volatile Context app;
     private static boolean started;
-    private static boolean ready;
-    private static String failure = "未初始化";
+    private static volatile boolean ready;
+    private static volatile String failure = "未初始化";
     private static int nextHandle = 1;
 
     private PyEngine() {
@@ -100,13 +107,13 @@ final class PyEngine {
             File stdlib = new File(home, "lib");
             // CPython imports encodings before zipimport is guaranteed to be up, so it
             // has to see a real directory on its search path, not the zip itself.
-            if (!new File(stdlib, "encodings/__init__.py").exists()) {
-                if (!home.exists() && !home.mkdirs()) throw new Exception("无法创建 python 目录");
-                if (!zip.exists() || zip.length() == 0) copyAsset(c, "python313.zip", zip);
-                unzip(c, zip, stdlib);
+            if (!new File(stdlib, "encodings/__init__.py").isFile()) {
+                if (!home.exists() && !home.mkdirs()) throw new IOException("无法创建 python 目录");
+                if (!zip.isFile() || zip.length() == 0) copyAsset(c, "python313.zip", zip);
+                unzip(zip, stdlib);
             }
             File plugins = new File(home, "plugins");
-            if (!plugins.exists() && !plugins.mkdirs()) throw new Exception("无法创建插件目录");
+            if (!plugins.exists() && !plugins.mkdirs()) throw new IOException("无法创建插件目录");
 
             String libs = c.getApplicationInfo().nativeLibraryDir;
             String error = nativeStart(stdlib.getAbsolutePath(), libs, plugins.getAbsolutePath());
@@ -127,51 +134,137 @@ final class PyEngine {
         }
     }
 
-    private static void copyAsset(Context c, String name, File to) throws Exception {
-        InputStream in = c.getAssets().open(name);
-        File tmp = new File(to.getParentFile(), name + ".tmp");
-        FileOutputStream out = new FileOutputStream(tmp);
-        try {
+    private static void copyAsset(Context c, String name, File to) throws IOException {
+        File parent = to.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IOException("无法创建 python 目录");
+        }
+        File tmp = new File(parent, name + ".tmp");
+        try (InputStream in = c.getAssets().open(name);
+             FileOutputStream out = new FileOutputStream(tmp)) {
             byte[] buf = new byte[64 * 1024];
             int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        } finally {
-            in.close();
-            out.close();
+            while ((n = in.read(buf)) != -1) {
+                if (n == 0) continue;
+                out.write(buf, 0, n);
+            }
+            out.getFD().sync();
+        } catch (IOException e) {
+            tmp.delete();
+            throw e;
         }
         if (!tmp.renameTo(to)) {
-            to.delete();
-            tmp.renameTo(to);
+            if (to.exists() && !to.delete()) {
+                tmp.delete();
+                throw new IOException("无法替换 Python 标准库压缩包");
+            }
+            if (!tmp.renameTo(to)) {
+                tmp.delete();
+                throw new IOException("无法保存 Python 标准库压缩包");
+            }
         }
     }
 
-    /** Expands the standard library into a real directory, so encodings can be imported. */
-    private static void unzip(Context c, File zip, File to) throws Exception {
-        if (!to.exists() && !to.mkdirs()) throw new Exception("无法创建标准库目录");
-        java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(
-                new FileInputStream(zip));
+    /**
+     * Extracts into a staging directory, validates every entry and swaps it into place
+     * only after the complete archive has been read successfully.
+     */
+    private static void unzip(File zip, File to) throws IOException {
+        File parent = to.getParentFile();
+        if (parent == null || (!parent.exists() && !parent.mkdirs())) {
+            throw new IOException("无法创建标准库目录");
+        }
+        File staging = new File(parent, to.getName() + ".tmp");
+        File backup = new File(parent, to.getName() + ".old");
+        deleteRecursively(staging);
+        deleteRecursively(backup);
+        if (!staging.mkdirs()) throw new IOException("无法创建标准库临时目录");
+
+        boolean installed = false;
         try {
-            java.util.zip.ZipEntry e;
-            byte[] buf = new byte[64 * 1024];
-            while ((e = in.getNextEntry()) != null) {
-                if (e.isDirectory()) continue;
-                File f = new File(to, e.getName());
-                File parent = f.getParentFile();
-                if (parent != null && !parent.exists() && !parent.mkdirs()) {
-                    throw new Exception("无法解压标准库");
+            extractZip(zip, staging);
+            if (!new File(staging, "encodings/__init__.py").isFile()) {
+                throw new IOException("Python 标准库缺少 encodings 模块");
+            }
+
+            boolean hadOld = to.exists();
+            if (hadOld && !to.renameTo(backup)) {
+                throw new IOException("无法备份旧 Python 标准库");
+            }
+            if (!staging.renameTo(to)) {
+                if (hadOld) backup.renameTo(to);
+                throw new IOException("无法安装 Python 标准库");
+            }
+            installed = true;
+            deleteRecursively(backup);
+        } finally {
+            if (!installed) deleteRecursively(staging);
+        }
+    }
+
+    private static void extractZip(File zip, File root) throws IOException {
+        String rootPath = root.getCanonicalPath();
+        String rootPrefix = rootPath + File.separator;
+        Set<String> seen = new HashSet<>();
+        int entries = 0;
+        long totalBytes = 0L;
+        byte[] buf = new byte[64 * 1024];
+
+        try (ZipInputStream in = new ZipInputStream(new FileInputStream(zip))) {
+            ZipEntry entry;
+            while ((entry = in.getNextEntry()) != null) {
+                if (++entries > MAX_STDLIB_ENTRIES) {
+                    throw new IOException("Python 标准库条目数量超限");
                 }
-                FileOutputStream out = new FileOutputStream(f);
-                try {
+
+                String name = entry.getName();
+                if (name == null || name.length() == 0 || name.indexOf('\\') >= 0
+                        || new File(name).isAbsolute()) {
+                    throw new IOException("Python 标准库包含非法路径");
+                }
+                File target = new File(root, name);
+                String targetPath = target.getCanonicalPath();
+                if (!targetPath.startsWith(rootPrefix) || !seen.add(targetPath)) {
+                    throw new IOException("Python 标准库包含越界或重复路径");
+                }
+
+                if (entry.isDirectory()) {
+                    if (!target.isDirectory() && !target.mkdirs()) {
+                        throw new IOException("无法创建标准库目录");
+                    }
+                    in.closeEntry();
+                    continue;
+                }
+
+                File directory = target.getParentFile();
+                if (directory != null && !directory.exists() && !directory.mkdirs()) {
+                    throw new IOException("无法创建标准库目录");
+                }
+                try (FileOutputStream out = new FileOutputStream(target)) {
                     int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                } finally {
-                    out.close();
+                    while ((n = in.read(buf)) != -1) {
+                        if (n == 0) continue;
+                        totalBytes += n;
+                        if (totalBytes > MAX_STDLIB_BYTES) {
+                            throw new IOException("Python 标准库解压体积超限");
+                        }
+                        out.write(buf, 0, n);
+                    }
                 }
                 in.closeEntry();
             }
-        } finally {
-            in.close();
         }
+    }
+
+    private static void deleteRecursively(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) deleteRecursively(child);
+            }
+        }
+        file.delete();
     }
 
     /** Where a user drops a package so scripts can {@code import} it. */
@@ -218,7 +311,8 @@ final class PyEngine {
         }
     }
 
-    static int newHandle() {
+    /** Handles are shared by the editor and wallpaper threads. */
+    static synchronized int newHandle() {
         return nextHandle++;
     }
 }

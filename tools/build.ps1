@@ -1,17 +1,18 @@
 # Manual Android build on Windows PowerShell, same steps as build.sh:
 # cmake(native) -> aapt2 -> javac -> d8 -> package -> zipalign -> apksigner.
-# Usage:  pwsh -File tools\build.ps1            (defaults: 1.0.0, out = build\win)
-#         pwsh -File tools\build.ps1 -Version 1.0.1 -Out build\win-101
+# Usage:  pwsh -File tools\build.ps1            (defaults: 1.3.4, out = build\win)
+#         pwsh -File tools\build.ps1 -Version 1.3.5 -Out build\win-135
 param(
-  [string]$Version = "1.0.0",
+  [string]$Version = "1.3.4",
   [string]$Out = "build\win",
-  [string[]]$Abis = @("arm64-v8a", "armeabi-v7a", "x86_64")
+  [string[]]$Abis = @("arm64-v8a")
 )
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-$Java = Join-Path $Root "toolchain\jdk\bin"
-$Sdk  = Join-Path $Root "toolchain\sdk"
+$JavaHome = if (-not [string]::IsNullOrEmpty($env:JAVA_HOME)) { $env:JAVA_HOME } else { Join-Path $Root "toolchain\jdk" }
+$Java = Join-Path $JavaHome "bin"
+$Sdk  = if (-not [string]::IsNullOrEmpty($env:ANDROID_SDK_ROOT)) { $env:ANDROID_SDK_ROOT } elseif (-not [string]::IsNullOrEmpty($env:ANDROID_HOME)) { $env:ANDROID_HOME } else { Join-Path $Root "toolchain\sdk" }
 $Bt   = Join-Path $Sdk "build-tools\34.0.0"
 $Ndk  = Join-Path $Sdk "ndk\27.0.12077973"
 $CmakeBin = Join-Path $Sdk "cmake\3.22.1\bin"

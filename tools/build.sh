@@ -14,8 +14,8 @@ CMAKE_BIN="$SDK/cmake/3.22.1/bin"
 PLATFORM="$(M "$SDK/platforms/android-34/android.jar")"
 OUT="$ROOT/build"
 APP="$ROOT/app"
-VERSION="1.0.0"
-ABIS="arm64-v8a armeabi-v7a x86_64"
+VERSION="1.3.4"
+ABIS="arm64-v8a"
 
 # Clear in place: removing the directory itself trips the desktop trash guard.
 rm -rf "$OUT/classes" "$OUT/dex" "$OUT"/*.apk "$OUT"/*.dex 2>/dev/null || true

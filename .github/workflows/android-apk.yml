@@ -1,0 +1,127 @@
+name: Android APK
+
+on:
+  pull_request:
+    paths:
+      - "app/**"
+      - "tools/**"
+      - ".github/workflows/android-apk.yml"
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      STILL_KS_PASS: ${{ secrets.STILL_KS_PASS }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install pinned Android toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+          "ANDROID_SDK_ROOT=$env:ANDROID_SDK_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+          if ($LASTEXITCODE -ne 0) { throw "Android SDK component installation failed" }
+
+      - name: Prepare signing key
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $isRelease = $env:GITHUB_REF -like "refs/tags/v*"
+          $hasKey = -not [string]::IsNullOrWhiteSpace($env:ANDROID_KEYSTORE_BASE64)
+          $hasPass = -not [string]::IsNullOrWhiteSpace($env:STILL_KS_PASS)
+          $keyPath = Join-Path (Get-Location) "toolchain/still.keystore"
+          New-Item -ItemType Directory -Force -Path (Split-Path $keyPath) | Out-Null
+
+          if ($hasKey -xor $hasPass) {
+            throw "Set both ANDROID_KEYSTORE_BASE64 and STILL_KS_PASS, or neither."
+          }
+          if ($isRelease -and -not ($hasKey -and $hasPass)) {
+            throw "Release tags require the existing app-signing keystore secrets. Do not publish with a temporary key."
+          }
+
+          if ($hasKey) {
+            [IO.File]::WriteAllBytes($keyPath, [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
+            keytool -list -keystore $keyPath -alias still -storepass $env:STILL_KS_PASS | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "The supplied keystore must contain alias 'still'." }
+            "APK_SIGNING_MODE=stable" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          } else {
+            $tempPass = [Guid]::NewGuid().ToString("N")
+            "STILL_KS_PASS=$tempPass" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "APK_SIGNING_MODE=temporary-ci-only" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            Write-Host "No release key configured; this build will use an ephemeral CI-only signing key."
+          }
+
+      - name: Build, align and verify APK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $manifest = Get-Content "app/AndroidManifest.xml" -Raw
+          if ($manifest -notmatch 'android:versionName="([^"]+)"') { throw "Cannot read versionName from manifest" }
+          $version = $Matches[1]
+          if ($env:GITHUB_REF -like "refs/tags/v*" -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Release tag $env:GITHUB_REF_NAME does not match manifest version v$version."
+          }
+
+          pwsh -NoProfile -File tools/build.ps1 -Version $version -Out "build/ci" -Abis @("arm64-v8a")
+          if ($LASTEXITCODE -ne 0) { throw "Android APK build failed" }
+
+          $apk = Get-ChildItem "build/ci" -Filter "Rotate-$version.apk" | Select-Object -First 1
+          if ($null -eq $apk) { throw "Expected APK was not produced" }
+          $hash = (Get-FileHash $apk.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($apk.Name)" | Set-Content "build/ci/SHA256SUMS.txt" -Encoding ascii
+          Write-Host "Built $($apk.Name), $([math]::Round($apk.Length / 1MB, 2)) MiB, SHA256 $hash"
+          Write-Host "Signing mode: $env:APK_SIGNING_MODE"
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rotate-APK-${{ github.run_number }}
+          path: |
+            build/ci/Rotate-*.apk
+            build/ci/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Rotate ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            build/ci/Rotate-*.apk
+            build/ci/SHA256SUMS.txt

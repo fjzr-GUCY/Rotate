@@ -166,7 +166,7 @@ final class SceneRenderer {
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
         if (display == EGL14.EGL_NO_DISPLAY) return false;
         int[] version = new int[2];
-        if (!EGL14.eglInitialize(display, version, 0, version, 1)) return false;
+        if (!EGL14.eglInitialize(display, version, 0, version, 1)) return failStart();
 
         int[] attribs = {
                 EGL14.EGL_RED_SIZE, 8,
@@ -178,19 +178,19 @@ final class SceneRenderer {
         EGLConfig[] configs = new EGLConfig[1];
         int[] count = new int[1];
         if (!EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, count, 0) || count[0] == 0) {
-            return false;
+            return failStart();
         }
         int[] ctxAttribs = {EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE};
         context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, ctxAttribs, 0);
-        if (context == EGL14.EGL_NO_CONTEXT) return false;
+        if (context == EGL14.EGL_NO_CONTEXT) return failStart();
         eglSurface = EGL14.eglCreateWindowSurface(display, configs[0], window,
                 new int[]{EGL14.EGL_NONE}, 0);
-        if (eglSurface == EGL14.EGL_NO_SURFACE) return false;
-        if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) return false;
+        if (eglSurface == EGL14.EGL_NO_SURFACE) return failStart();
+        if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) return failStart();
 
         progTex = link(VERT, FRAG_TEX);
         progOes = link(VERT, FRAG_OES);
-        if (progTex == 0 || progOes == 0) return false;
+        if (progTex == 0 || progOes == 0) return failStart();
         texPos = GLES20.glGetAttribLocation(progTex, "aPos");
         texTex = GLES20.glGetAttribLocation(progTex, "aTex");
         texScale = GLES20.glGetUniformLocation(progTex, "uScale");
@@ -205,6 +205,29 @@ final class SceneRenderer {
         oesAlpha = GLES20.glGetUniformLocation(progOes, "uAlpha");
         Matrix.setIdentityM(texMatrix, 0);
         return true;
+    }
+
+    /** Tear down a partially-created EGL stack when startup fails. */
+    private boolean failStart() {
+        if (display != EGL14.EGL_NO_DISPLAY) {
+            if (context != EGL14.EGL_NO_CONTEXT && eglSurface != EGL14.EGL_NO_SURFACE
+                    && EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) {
+                if (progTex != 0) GLES20.glDeleteProgram(progTex);
+                if (progOes != 0) GLES20.glDeleteProgram(progOes);
+            }
+            progTex = progOes = 0;
+            if (eglSurface != EGL14.EGL_NO_SURFACE) {
+                EGL14.eglDestroySurface(display, eglSurface);
+            }
+            if (context != EGL14.EGL_NO_CONTEXT) {
+                EGL14.eglDestroyContext(display, context);
+            }
+            EGL14.eglTerminate(display);
+        }
+        display = EGL14.EGL_NO_DISPLAY;
+        context = EGL14.EGL_NO_CONTEXT;
+        eglSurface = EGL14.EGL_NO_SURFACE;
+        return false;
     }
 
     /**
@@ -355,8 +378,36 @@ final class SceneRenderer {
             return true;
         } catch (Exception e) {
             android.util.Log.w("rotate", "wallpaper clip failed: " + e);
+            releaseVideo(l);
             return false;
         }
+    }
+
+    /** Releases the video decoder and its GL external texture on the GL owner thread. */
+    private void releaseVideo(Layer l) {
+        if (l.player != null) {
+            try { l.player.setOnPreparedListener(null); } catch (Exception ignored) { }
+            try { l.player.setOnErrorListener(null); } catch (Exception ignored) { }
+            try { l.player.stop(); } catch (Exception ignored) { }
+            try { l.player.release(); } catch (Exception ignored) { }
+            l.player = null;
+        }
+        if (l.surface != null) {
+            try { l.surface.release(); } catch (Exception ignored) { }
+            l.surface = null;
+        }
+        if (l.st != null) {
+            try { l.st.setOnFrameAvailableListener(null); } catch (Exception ignored) { }
+            try { l.st.release(); } catch (Exception ignored) { }
+            l.st = null;
+        }
+        if (l.oes && l.texId != 0) {
+            GLES20.glDeleteTextures(1, new int[]{l.texId}, 0);
+            l.texId = 0;
+        }
+        l.prepared = false;
+        l.frameAvailable = false;
+        l.frameSeen = false;
     }
 
     void setPlaying(boolean play) {
@@ -759,20 +810,9 @@ final class SceneRenderer {
 
     private void releaseLayers() {
         for (Layer l : layers) {
-            if (l.player != null) {
-                try { l.player.stop(); } catch (Exception ignored) { }
-                l.player.release();
-                l.player = null;
-            }
-            if (l.surface != null) {
-                l.surface.release();
-                l.surface = null;
-            }
-            if (l.st != null) {
-                l.st.release();
-                l.st = null;
-            }
-            if (l.texId != 0) {
+            if (l.oes) {
+                releaseVideo(l);
+            } else if (l.tex != null) {
                 dropTex(l);
             }
             if (l.fxProg != 0) {
@@ -813,11 +853,23 @@ final class SceneRenderer {
     private static int link(String vs, String fs) {
         int v = compile(GLES20.GL_VERTEX_SHADER, vs);
         int f = compile(GLES20.GL_FRAGMENT_SHADER, fs);
-        if (v == 0 || f == 0) return 0;
+        if (v == 0 || f == 0) {
+            if (v != 0) GLES20.glDeleteShader(v);
+            if (f != 0) GLES20.glDeleteShader(f);
+            return 0;
+        }
         int p = GLES20.glCreateProgram();
+        if (p == 0) {
+            GLES20.glDeleteShader(v);
+            GLES20.glDeleteShader(f);
+            return 0;
+        }
         GLES20.glAttachShader(p, v);
         GLES20.glAttachShader(p, f);
         GLES20.glLinkProgram(p);
+        // Linked programs retain the compiled code; shader objects can be deleted now.
+        GLES20.glDeleteShader(v);
+        GLES20.glDeleteShader(f);
         int[] ok = new int[1];
         GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0);
         if (ok[0] == 0) {

@@ -7,7 +7,7 @@ Rotate 是一款 Android 动态壁纸应用：陀螺仪 / 重力驱动的多层�
 灵感来自 Rotaeno 的「异象演出」
 
 - 包名：`com.still.app`
-- 当前版本：1.3.3（versionCode 53）
+- 当前版本：1.3.4（versionCode 54）
 - 最低系统：Android 5.0（API 21），目标 SDK 34
 - 架构：arm64-v8a
 - 许可证：MIT（自带素材除外，见文末）
@@ -32,7 +32,7 @@ Rotate 是一款 Android 动态壁纸应用：陀螺仪 / 重力驱动的多层�
 
 ## 下载安装
 
-预构建 APK：[`Rotate-1.3.3.apk`](https://github.com/fjzr-GUCY/Rotate/releases/download/v1.3.3/Rotate-1.3.3.apk)（arm64-v8a，约 4.94 MB，Android 5.0+）。历史版本见 [Releases](https://github.com/fjzr-GUCY/Rotate/releases)。
+预构建 APK：[`Rotate-1.3.4.apk`](https://github.com/fjzr-GUCY/Rotate/releases/download/v1.3.4/Rotate-1.3.3.apk)（arm64-v8a，约 4.94 MB，Android 5.0+）。历史版本见 [Releases](https://github.com/fjzr-GUCY/Rotate/releases)。
 
 1. 下载 APK 后在手机上允许「安装未知来源应用」并安装；
 2. 打开 Rotate 编排画面，点「设为动态壁纸」；
@@ -144,7 +144,7 @@ designs/
   amiya-universe/            示例场景：分层对象、脚本、GLSL、配置包与素材
   dup-test/                 同图多对象复用的压测场景生成脚本
 release/
-  Rotate-1.3.3.apk          预构建安装包
+  Rotate-1.3.4.apk          由 GitHub Actions 构建并发布的安装包
 ```
 
 ## 从源码构建
@@ -159,7 +159,7 @@ Ninja）放在本地 `toolchain/` 目录，该目录不入库；目录结构见 
 签名口令不入库：构建前设置用户环境变量 `STILL_KS_PASS`（本地 keystore 口令），再执行：
 
 ```powershell
-pwsh -File tools\build.ps1 -Version 1.3.3 -Out build\win-133
+pwsh -File tools\build.ps1 -Version 1.3.4 -Out build\win-134
 ```
 
 或 bash：
@@ -167,6 +167,23 @@ pwsh -File tools\build.ps1 -Version 1.3.3 -Out build\win-133
 ```bash
 STILL_KS_PASS=… bash tools/build.sh
 ```
+
+### GitHub Actions 自动构建与发布
+
+`.github/workflows/android-apk.yml` 会在 PR、main 更新和手动触发时构建 arm64 APK，并上传 Actions artifact。推送与清单版本一致的 `vX.Y.Z` 标签时，会自动创建 GitHub Release 并附上 APK 与 SHA-256 校验文件。
+
+正式发布必须在仓库 **Settings → Secrets and variables → Actions** 中配置：
+
+- `ANDROID_KEYSTORE_BASE64`：当前正式版签名 keystore 文件的 Base64 内容；
+- `STILL_KS_PASS`：该 keystore 的口令（构建脚本同时用于 alias `still` 的 key password）。
+
+Windows PowerShell 可用以下命令生成 Base64 内容，再将输出保存为仓库 Secret（不要提交 keystore 或口令）：
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("toolchain\still.keystore"))
+```
+
+**必须使用与已发布 APK 相同的签名私钥**，否则新包无法覆盖安装旧版。没有配置正式签名 Secret 时，PR / 手动 CI 只会使用临时密钥生成测试 artifact；该 APK 不适合作为正式升级包。带 `v*` 的 Release 构建会在缺少正式密钥时直接失败，不会发布不兼容安装包。
 
 ## 素材与版权
 
