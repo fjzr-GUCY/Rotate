@@ -84,7 +84,10 @@ jobs:
             "APK_SIGNING_MODE=stable" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           } else {
             $tempPass = [Guid]::NewGuid().ToString("N")
+            & keytool -genkeypair -keystore $keyPath -storetype PKCS12 -alias still -keyalg RSA -keysize 2048 -validity 10950 -storepass $tempPass -keypass $tempPass -dname "CN=Rotate CI Build, OU=CI, O=Still, L=Shanghai, S=Shanghai, C=CN"
+            if ($LASTEXITCODE -ne 0) { throw "Could not create the ephemeral CI-only signing key." }
             "STILL_KS_PASS=$tempPass" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "ALLOW_NON_RELEASE_SIGNING=true" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             "APK_SIGNING_MODE=temporary-ci-only" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             Write-Host "No release key configured; this build will use an ephemeral CI-only signing key."
           }
