@@ -218,7 +218,7 @@ final class PyEngine {
                 }
 
                 String name = entry.getName();
-                if (name == null || name.length() == 0 || name.indexOf('\\\\') >= 0
+                if (name == null || name.length() == 0 || name.indexOf('\\') >= 0
                         || new File(name).isAbsolute()) {
                     throw new IOException("Python 标准库包含非法路径");
                 }
