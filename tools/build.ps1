@@ -110,10 +110,14 @@ if ([string]::IsNullOrEmpty($ksPass)) {
   throw "Set environment variable STILL_KS_PASS to the keystore password before signing."
 }
 if (-not (Test-Path $ks)) {
-  & "$Java\keytool.exe" -genkeypair -keystore $ks -alias still -keyalg RSA -keysize 2048 -validity 10950 `
-    -storepass $ksPass -keypass $ksPass `
-    -dname "CN=Still, OU=Studio, O=Still, L=Shanghai, S=Shanghai, C=CN" | Out-Null
-  Write-Host "  keystore created"
+  throw "Signing keystore not found at $ks. Restore the original Rotate release keystore; do not generate a replacement key."
+}
+$certInfo = & "$Java\keytool.exe" -list -v -keystore $ks -alias still -storepass $ksPass 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) { throw "Cannot read alias 'still' from the signing keystore." }
+$actualFingerprint = [regex]::Match($certInfo, 'SHA256:\s*([0-9A-Fa-f:]+)').Groups[1].Value.Replace(':', '').ToUpperInvariant()
+$expectedFingerprint = "E70236331F5DCE07264654010DC0B57D99770120188285A632CA3DF0DEAA92EA"
+if ($actualFingerprint -ne $expectedFingerprint) {
+  throw "Signing certificate fingerprint mismatch. Refusing to produce an APK that cannot upgrade the published app."
 }
 
 $apk = Join-Path $OutDir "Rotate-$Version.apk"
